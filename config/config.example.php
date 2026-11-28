@@ -20,6 +20,15 @@ const SITE_NAME = 'Miel Artesanal de Huejutla';
 // const URL_WHATSAPP = 'https://wa.me/52TUNUMERO';
 // const URL_MEET = 'https://meet.google.com/TU-ENLACE';
 // const ADMIN_PASS = 'cambia-esta-contrasena-larga';   // activa el panel /admin/tickets.php
+// Video en la página de inicio. Elige UNO de los dos modos:
+// const VIDEO_FILE = 'assets/video/miel-huejutla.mp4';   // video alojado en el sitio (máx. 10 MB)
+// const VIDEO_ID = 'ID_DEL_VIDEO';                       // o un video de YouTube
+// Opcionales (ya tienen valores por defecto):
+// const VIDEO_TITLE = 'Título del video';
+// const VIDEO_DESC = 'Descripción corta del video.';
+// const VIDEO_DATE = '2026-11-28';                       // AAAA-MM-DD
+// const VIDEO_DURATION = 'PT10S';                        // 10 s = PT10S, 1:20 = PT1M20S
+// const VIDEO_NOTA = '';                                 // texto bajo el video ('' para ocultarlo)
 const CURRENCY = 'MXN';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
