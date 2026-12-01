@@ -31,8 +31,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = trim((string)($_POST['name'] ?? '')); $email = trim((string)($_POST['email'] ?? ''));
         $phone = trim((string)($_POST['phone'] ?? '')); $address = trim((string)($_POST['address'] ?? ''));
         $payment = (string)($_POST['payment'] ?? '');
+        $paypalRef = trim((string)($_POST['paypal_order_id'] ?? ''));
+        $paypalOn = defined('PAYPAL_CLIENT_ID') && PAYPAL_CLIENT_ID !== '';
         if (!$name || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$phone || !$address) $errors[] = 'Completa todos los datos y escribe un correo válido.';
-        if (!in_array($payment, ['transferencia','contra_entrega'], true)) $errors[] = 'Selecciona una forma de pago.';
+        $allowedPay = $paypalOn ? ['transferencia','contra_entrega','paypal'] : ['transferencia','contra_entrega'];
+        if (!in_array($payment, $allowedPay, true)) $errors[] = 'Selecciona una forma de pago.';
+        if ($payment === 'paypal' && !preg_match('/^[A-Za-z0-9-]{8,64}$/', $paypalRef)) $errors[] = 'No se recibió la confirmación de PayPal. Inténtalo de nuevo.';
         if (!$items) $errors[] = 'Tu carrito está vacío.';
         if (!$errors) {
             try {
@@ -42,8 +46,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!$fresh || $fresh['stock'] < $item['quantity']) throw new RuntimeException('El inventario cambió. Revisa tu carrito e inténtalo de nuevo.');
                     $total += (float)$fresh['price'] * (int)$item['quantity'];
                 }
-                $stmt = $pdo->prepare('INSERT INTO pedidos(nombre_cliente,correo_electronico,telefono,direccion_entrega,forma_pago,total) VALUES(?,?,?,?,?,?)');
-                $stmt->execute([$name,$email,$phone,$address,$payment,$total]); $orderId = (int)$pdo->lastInsertId();
+                if ($payment === 'paypal') {
+                    $stmt = $pdo->prepare('INSERT INTO pedidos(nombre_cliente,correo_electronico,telefono,direccion_entrega,forma_pago,referencia_pago,total) VALUES(?,?,?,?,?,?,?)');
+                    $stmt->execute([$name,$email,$phone,$address,$payment,$paypalRef,$total]);
+                } else {
+                    $stmt = $pdo->prepare('INSERT INTO pedidos(nombre_cliente,correo_electronico,telefono,direccion_entrega,forma_pago,total) VALUES(?,?,?,?,?,?)');
+                    $stmt->execute([$name,$email,$phone,$address,$payment,$total]);
+                }
+                $orderId = (int)$pdo->lastInsertId();
                 foreach ($items as $item) {
                     $stmt = $pdo->prepare('INSERT INTO detalle_pedido(id_pedido,id_producto,nombre_producto,cantidad,precio_unitario) VALUES(?,?,?,?,?)');
                     $stmt->execute([$orderId,$item['id'],$item['name'],$item['quantity'],$item['price']]);
@@ -103,7 +113,39 @@ if ($page === 'search') {
 <?php } elseif ($page === 'cart') { $items=cart_products(); $total=0; ?>
     <main class="page"><span class="eyebrow">Tu pedido</span><h1>Carrito de compras</h1><?php if(!$items):?><p class="lead">Tu carrito todavía está vacío.</p><a class="button" href="productos">Ir al catálogo</a><?php else:?><form method="post"><input type="hidden" name="csrf" value="<?=e(csrf_token())?>"><div class="cart-list"><?php foreach($items as $item):$line=$item['price']*$item['quantity'];$total+=$line;?><div class="cart-row"><img src="<?=e($item['image'])?>" alt="<?=e($item['name'])?>" title="<?=e($item['name'])?>" width="96" height="80"><div><strong><?=e($item['name'])?></strong><small><?=money($item['price'])?> · Existencia: <?=$item['stock']?></small></div><label>Cantidad<input type="number" min="0" max="<?=$item['stock']?>" name="quantity[<?=$item['id']?>]" value="<?=$item['quantity']?>"></label><strong><?=money($line)?></strong></div><?php endforeach;?></div><div class="cart-total"><button class="button button-outline" name="update_cart">Actualizar carrito</button><strong>Total: <?=money($total)?></strong><a class="button" href="comprar">Continuar pedido</a></div></form><?php endif;?></main>
 <?php } elseif ($page === 'checkout') { $items=cart_products();$total=0;foreach($items as $it)$total+=$it['price']*$it['quantity']; ?>
-    <main class="page checkout"><div><span class="eyebrow">Último paso</span><h1>Finalizar pedido</h1><?php if(!$items):?><p>Agrega productos antes de continuar.</p><a href="productos" class="button">Ver productos</a><?php else:?><form method="post" class="form"><input type="hidden" name="csrf" value="<?=e(csrf_token())?>"><label>Nombre completo<input name="name" required maxlength="120" value="<?=e($_POST['name']??'')?>"></label><label>Correo electrónico<input type="email" name="email" required value="<?=e($_POST['email']??'')?>"></label><label>Teléfono<input name="phone" required maxlength="30" value="<?=e($_POST['phone']??'')?>"></label><label>Dirección de entrega<textarea name="address" rows="3" required><?=e($_POST['address']??'')?></textarea></label><label>Forma de pago<select name="payment" required><option value="">Selecciona una opción</option><option value="transferencia">Transferencia bancaria (se confirma por contacto)</option><option value="contra_entrega">Pago contra entrega (demostración local)</option></select></label><p class="small-note">Esta es una tienda escolar de demostración; no procesa pagos reales.</p><button class="button" name="place_order">Registrar pedido</button></form><?php endif;?></div><aside class="summary"><h2>Resumen</h2><?php foreach($items as $it):?><p><?=e($it['name'])?> × <?=$it['quantity']?> <strong><?=money($it['price']*$it['quantity'])?></strong></p><?php endforeach;?><hr><p class="price">Total: <?=money($total)?></p></aside></main>
+    <main class="page checkout"><div><span class="eyebrow">Último paso</span><h1>Finalizar pedido</h1><?php if(!$items):?><p>Agrega productos antes de continuar.</p><a href="productos" class="button">Ver productos</a><?php else:?><form method="post" class="form" id="checkout-form"><input type="hidden" name="csrf" value="<?=e(csrf_token())?>"><label>Nombre completo<input name="name" required maxlength="120" value="<?=e($_POST['name']??'')?>"></label><label>Correo electrónico<input type="email" name="email" required value="<?=e($_POST['email']??'')?>"></label><label>Teléfono<input name="phone" required maxlength="30" value="<?=e($_POST['phone']??'')?>"></label><label>Dirección de entrega<textarea name="address" rows="3" required><?=e($_POST['address']??'')?></textarea></label><label>Forma de pago<select name="payment" required><option value="">Selecciona una opción</option><option value="transferencia">Transferencia bancaria (se confirma por contacto)</option><option value="contra_entrega">Pago contra entrega (demostración local)</option><?php if(defined('PAYPAL_CLIENT_ID') && PAYPAL_CLIENT_ID!==''):?><option value="paypal">PayPal (modo de pruebas)</option><?php endif;?></select></label><p class="small-note">Esta es una tienda escolar de demostración; no procesa pagos reales.</p><input type="hidden" name="paypal_order_id" id="paypal_order_id" value=""><div id="paypal-box" hidden><p class="small-note">Modo de pruebas (sandbox): paga con una cuenta compradora de prueba de PayPal. No se cobra dinero real.</p><div id="paypal-buttons"></div></div><button class="button" name="place_order" id="btn-place-order">Registrar pedido</button></form><?php if(defined('PAYPAL_CLIENT_ID') && PAYPAL_CLIENT_ID!==''):?>
+<script src="https://www.paypal.com/sdk/js?client-id=<?=e(PAYPAL_CLIENT_ID)?>&amp;currency=MXN"></script>
+<script>
+(function () {
+  var form = document.getElementById('checkout-form');
+  var select = form.querySelector('[name=payment]');
+  var box = document.getElementById('paypal-box');
+  var btn = document.getElementById('btn-place-order');
+  var ref = document.getElementById('paypal_order_id');
+  var total = <?=json_encode(round((float)$total, 2))?>;
+  function toggle() { var p = select.value === 'paypal'; box.style.display = p ? 'block' : 'none'; btn.style.display = p ? 'none' : ''; }
+  select.addEventListener('change', toggle);
+  toggle();
+  if (!window.paypal) { document.getElementById('paypal-buttons').textContent = 'No se pudo cargar PayPal. Elige otra forma de pago.'; return; }
+  paypal.Buttons({
+    onClick: function (data, actions) { return form.reportValidity() ? actions.resolve() : actions.reject(); },
+    createOrder: function (data, actions) {
+      return actions.order.create({ purchase_units: [{ description: 'Pedido Miel de Huejutla', amount: { currency_code: 'MXN', value: total.toFixed(2) } }] });
+    },
+    onApprove: function (data, actions) {
+      return actions.order.capture().then(function (d) {
+        ref.value = d.id;
+        var h = document.createElement('input');
+        h.type = 'hidden'; h.name = 'place_order'; h.value = '1';
+        form.appendChild(h);
+        form.submit();
+      });
+    },
+    onError: function () { alert('No se pudo completar el pago de prueba con PayPal. Inténtalo de nuevo o elige otra forma de pago.'); }
+  }).render('#paypal-buttons');
+})();
+</script>
+<?php endif;?><?php endif;?></div><aside class="summary"><h2>Resumen</h2><?php foreach($items as $it):?><p><?=e($it['name'])?> × <?=$it['quantity']?> <strong><?=money($it['price']*$it['quantity'])?></strong></p><?php endforeach;?><hr><p class="price">Total: <?=money($total)?></p></aside></main>
 <?php } elseif ($page === 'thanks') { ?>
     <main class="page narrow thanks"><span class="eyebrow">Pedido registrado</span><h1>¡Gracias por tu pedido!</h1><p>Tu número de pedido es <strong>#<?=e((string)($_SESSION['order_id']??''))?></strong>. En esta demostración no se realiza ningún cobro.</p><a class="button" href="productos">Volver a la tienda</a></main>
 <?php } else { ?><main class="page"><h1>Página no encontrada</h1><a href="index.php">Volver al inicio</a></main><?php }
