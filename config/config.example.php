@@ -29,6 +29,8 @@ const SITE_NAME = 'Miel Artesanal de Huejutla';
 // const VIDEO_DATE = '2026-11-28';                       // AAAA-MM-DD
 // const VIDEO_DURATION = 'PT10S';                        // 10 s = PT10S, 1:20 = PT1M20S
 // const VIDEO_NOTA = '';                                 // texto bajo el video ('' para ocultarlo)
+// PayPal en modo de pruebas (sandbox): Client ID de tu app en developer.paypal.com
+// const PAYPAL_CLIENT_ID = 'TU_CLIENT_ID_SANDBOX';
 const CURRENCY = 'MXN';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
